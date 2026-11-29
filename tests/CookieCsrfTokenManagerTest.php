@@ -137,6 +137,14 @@ final class CookieCsrfTokenManagerTest extends TestCase
     }
 
 
+    public function testRejectsOversizedWireFieldsDespiteValidParsedCookie(): void
+    {
+        $token = str_repeat('a', 64);
+        $_COOKIE['__Host-csrf_token'] = $token;
+        $_SERVER['HTTP_COOKIE'] = 'other=' . str_repeat('x', 17000) . '; __Host-csrf_token=' . $token;
+        self::assertNull((new CookieCsrfTokenManager())->getActive());
+    }
+
     public function testRejectsDuplicateWireTokensBeforeUsingParsedCookie(): void
     {
         $token = str_repeat('a', 64);

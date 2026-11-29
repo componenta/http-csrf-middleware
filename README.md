@@ -284,3 +284,5 @@ The legacy cookie manager rejects lifetimes that cannot be represented as a nati
 ## Migration to 4.x
 
 Use `Componenta\Http\Origin` from `componenta/http` 2.x instead of the former CSRF-local class. For PSR-7 requests, pass URI scheme, host and port to `Origin::fromComponents()`. CSRF authorization and token policies remain in this package.
+
+The deprecated cookie manager publishes the shared Cookie wire representation through native SAPI headers, preserving unrelated Set-Cookie fields and rejecting ambiguous scopes. It is not suitable for RoadRunner or another non-SAPI response pipeline; use a request-scoped session or HMAC manager instead. Input limits are configurable through `CookieHeaderLimits`.

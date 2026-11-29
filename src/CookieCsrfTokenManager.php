@@ -7,7 +7,9 @@ namespace Componenta\Http\Middleware\Csrf;
 use Componenta\Http\Cookie\Cookie;
 use Componenta\Http\Cookie\CookieDefinition;
 use Componenta\Http\Cookie\CookieHeader;
+use Componenta\Http\Cookie\CookieHeaderLimits;
 use Componenta\Http\Cookie\SameSite;
+use Componenta\Http\Cookie\SetCookieHeaders;
 use Componenta\Stdlib\RandomToken;
 
 use InvalidArgumentException;
@@ -35,6 +37,7 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
         string $domain = '',
         bool $secure = true,
         string $sameSite = 'Strict',
+        private readonly CookieHeaderLimits $limits = new CookieHeaderLimits(),
     ) {
         if (!str_starts_with($cookieName, '__Host-')) {
             throw new InvalidArgumentException('Legacy CSRF cookie must use a __Host- name.');
@@ -82,7 +85,7 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
                 $header = $_SERVER['HTTP_COOKIE'] ?? null;
                 $value = $header !== null && !is_string($header)
                     ? null
-                    : CookieHeader::readValue($header === null ? [] : [$header], $_COOKIE, $this->cookieName);
+                    : CookieHeader::readValue($header === null ? [] : [$header], $_COOKIE, $this->cookieName, $this->limits);
             } catch (InvalidArgumentException) {
                 $value = null;
             }
@@ -105,22 +108,28 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
 
     private function setCookie(#[\SensitiveParameter] Cookie $cookie): void
     {
-        $definition = $cookie->definition;
-
-        // The cookie object already contains a validated wire value.
-        // PHP's native SAPI implements actual header emission and deletion.
-        $options = [
-            'expires' => $cookie->expiresAt ?? 0,
-            'path' => $definition->path ?? '',
-            'secure' => $definition->secure,
-            'httponly' => $definition->httpOnly,
-        ];
-        if ($definition->sameSite !== null) {
-            $options['samesite'] = $definition->sameSite->value;
+        if (headers_sent()) {
+            throw new RuntimeException('Could not publish CSRF cookie.');
         }
 
-        if (!setrawcookie($definition->name, $cookie->value, $options)) {
-            throw new RuntimeException('Could not publish CSRF cookie.');
+        // Stage the exact common wire value and preserve other native fields.
+        // This legacy transport requires a web SAPI; it is not a PSR-7 emitter.
+        $existing = [];
+        foreach (headers_list() as $header) {
+            if (strncasecmp($header, 'Set-Cookie:', 11) === 0) {
+                $existing[] = ltrim(substr($header, 11), " \t");
+            }
+        }
+
+        try {
+            $fields = SetCookieHeaders::replaceExclusive($existing, $cookie);
+        } catch (InvalidArgumentException $exception) {
+            throw new RuntimeException('Conflicting or malformed response cookie fields.', previous: $exception);
+        }
+
+        header_remove('Set-Cookie');
+        foreach ($fields as $field) {
+            header('Set-Cookie: ' . $field, false);
         }
     }
 }
