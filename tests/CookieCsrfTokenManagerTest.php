@@ -136,4 +136,26 @@ final class CookieCsrfTokenManagerTest extends TestCase
         new CookieCsrfTokenManager(sameSite: 'typo');
     }
 
+
+    public function testRejectsDuplicateWireTokensBeforeUsingParsedCookie(): void
+    {
+        $token = str_repeat('a', 64);
+        $_COOKIE['__Host-csrf_token'] = $token;
+        $_SERVER['HTTP_COOKIE'] = '__Host-csrf_token=' . $token . '; __Host-csrf_token=' . str_repeat('b', 64);
+
+        $manager = new CookieCsrfTokenManager();
+        self::assertNull($manager->getActive());
+        self::assertFalse($manager->validate($token));
+    }
+
+    public function testReadsOriginalWireTokenWithoutTrustingStaleParsedCookie(): void
+    {
+        $token = str_repeat('a', 64);
+        $_COOKIE['__Host-csrf_token'] = str_repeat('b', 64);
+        $_SERVER['HTTP_COOKIE'] = 'other=x; __Host-csrf_token=' . $token;
+
+        self::assertSame($token, (new CookieCsrfTokenManager())->getActive());
+        $_SERVER['HTTP_COOKIE'] = 'other=x';
+        self::assertNull((new CookieCsrfTokenManager())->getActive());
+    }
 }

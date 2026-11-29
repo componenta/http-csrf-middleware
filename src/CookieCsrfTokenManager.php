@@ -6,6 +6,7 @@ namespace Componenta\Http\Middleware\Csrf;
 
 use Componenta\Http\Cookie\Cookie;
 use Componenta\Http\Cookie\CookieDefinition;
+use Componenta\Http\Cookie\CookieHeader;
 use Componenta\Http\Cookie\SameSite;
 use Componenta\Stdlib\RandomToken;
 
@@ -77,8 +78,16 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
     public function getActive(): ?string
     {
         if (!$this->tokenRead) {
-            $value = $_COOKIE[$this->cookieName] ?? null;
-            $this->token = is_string($value) && RandomToken::matchesHex($value, self::TOKEN_BYTES)
+            try {
+                $header = $_SERVER['HTTP_COOKIE'] ?? null;
+                $value = $header !== null && !is_string($header)
+                    ? null
+                    : CookieHeader::readValue($header === null ? [] : [$header], $_COOKIE, $this->cookieName);
+            } catch (InvalidArgumentException) {
+                $value = null;
+            }
+
+            $this->token = $value !== null && RandomToken::matchesHex($value, self::TOKEN_BYTES)
                 ? $value
                 : null;
             $this->tokenRead = true;
