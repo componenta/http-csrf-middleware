@@ -166,4 +166,34 @@ final class CookieCsrfTokenManagerTest extends TestCase
         $_SERVER['HTTP_COOKIE'] = 'other=x';
         self::assertNull((new CookieCsrfTokenManager())->getActive());
     }
+
+    #[DataProvider('invalidOriginalCookieFields')]
+    public function testExplicitMalformedOriginalFieldNeverRestoresParsedToken(mixed $header): void
+    {
+        $token = str_repeat('a', 64);
+        $_COOKIE['__Host-csrf_token'] = $token;
+        $_SERVER['HTTP_COOKIE'] = $header;
+        $manager = new CookieCsrfTokenManager();
+        self::assertNull($manager->getActive());
+        self::assertFalse($manager->validate($token));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidOriginalCookieFields(): iterable
+    {
+        yield 'null' => [null];
+        yield 'integer' => [1];
+        yield 'boolean' => [false];
+        yield 'array' => [['cookie=x']];
+        yield 'empty field' => [''];
+        yield 'invalid field' => ['broken'];
+    }
+
+    public function testRejectsNameThatCannotAccommodateTheGeneratedToken(): void
+    {
+        $name = '__Host-' . str_repeat('x', 4096 - 64 - strlen('__Host-'));
+        self::assertInstanceOf(CookieCsrfTokenManager::class, new CookieCsrfTokenManager(cookieName: $name));
+        $this->expectException(\InvalidArgumentException::class);
+        new CookieCsrfTokenManager(cookieName: $name . 'x');
+    }
 }

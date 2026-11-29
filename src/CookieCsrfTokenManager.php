@@ -50,8 +50,8 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
             secure: $secure,
             sameSite: SameSite::fromString($sameSite),
         );
-        // Validate the configured lifetime before the first token is generated.
-        $this->definition->createForLifetime('', $ttl, time());
+        // Validate the lifetime and the full emitted token size before use.
+        $this->definition->createForLifetime(str_repeat('0', self::TOKEN_BYTES * 2), $ttl, time());
     }
 
     #[\Override]
@@ -82,10 +82,14 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
     {
         if (!$this->tokenRead) {
             try {
-                $header = $_SERVER['HTTP_COOKIE'] ?? null;
-                $value = $header !== null && !is_string($header)
-                    ? null
-                    : CookieHeader::readValue($header === null ? [] : [$header], $_COOKIE, $this->cookieName, $this->limits);
+                if (array_key_exists('HTTP_COOKIE', $_SERVER)) {
+                    $header = $_SERVER['HTTP_COOKIE'];
+                    $value = is_string($header)
+                        ? CookieHeader::readValue([$header], [], $this->cookieName, $this->limits)
+                        : null;
+                } else {
+                    $value = CookieHeader::readValue([], $_COOKIE, $this->cookieName, $this->limits);
+                }
             } catch (InvalidArgumentException) {
                 $value = null;
             }
