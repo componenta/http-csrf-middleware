@@ -100,13 +100,17 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
 
         // The cookie object already contains a validated wire value.
         // PHP's native SAPI implements actual header emission and deletion.
-        if (!setrawcookie($definition->name, $cookie->value, [
+        $options = [
             'expires' => $cookie->expiresAt ?? 0,
             'path' => $definition->path ?? '',
             'secure' => $definition->secure,
             'httponly' => $definition->httpOnly,
-            'samesite' => $definition->sameSite?->value ?? '',
-        ])) {
+        ];
+        if ($definition->sameSite !== null) {
+            $options['samesite'] = $definition->sameSite->value;
+        }
+
+        if (!setrawcookie($definition->name, $cookie->value, $options)) {
             throw new RuntimeException('Could not publish CSRF cookie.');
         }
     }
