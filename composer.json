@@ -20,7 +20,7 @@
     },
     "minimum-stability": "stable",
     "require-dev": {
-        "componenta/session": "^1.0",
+        "componenta/session": "^2.0",
         "infection/infection": "^0.35.4",
         "nyholm/psr7": "^1.8.2",
         "phpbench/phpbench": "^1.7",
@@ -59,7 +59,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-fix/middleware-security-audit": "4.0.x-dev"
+            "dev-fix/middleware-security-audit": "4.0.x-dev",
+            "dev-refactor/shared-http-cookie": "4.0.x-dev"
         }
     }
 }
