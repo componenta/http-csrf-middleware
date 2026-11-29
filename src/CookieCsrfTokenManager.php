@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Componenta\Http\Middleware\Csrf;
 
+use Componenta\Http\Cookie\Cookie;
+use Componenta\Http\Cookie\CookieDefinition;
+use Componenta\Http\Cookie\SameSite;
 use Componenta\Stdlib\RandomToken;
 
 use InvalidArgumentException;
@@ -22,46 +25,36 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
     private ?string $token = null;
     private bool $tokenRead = false;
 
-    /** @var 'Strict'|'Lax'|'None' */
-    private readonly string $sameSite;
+    private readonly CookieDefinition $definition;
 
     public function __construct(
         private readonly string $cookieName = '__Host-csrf_token',
         private readonly int $ttl = 7200,
-        private readonly string $path = '/',
+        string $path = '/',
         string $domain = '',
-        private readonly bool $secure = true,
+        bool $secure = true,
         string $sameSite = 'Strict',
     ) {
-        $this->sameSite = match (strtolower($sameSite)) {
-            'strict' => 'Strict',
-            'lax' => 'Lax',
-            'none' => 'None',
-            default => throw new InvalidArgumentException('Unsupported SameSite value.'),
-        };
-
-        self::expiryForLifetime($ttl);
-
-        if (
-            !str_starts_with($cookieName, '__Host-')
-            || preg_match("@^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$@D", $cookieName) !== 1
-        ) {
-            throw new InvalidArgumentException('Legacy CSRF cookie must use a valid __Host- cookie name.');
+        if (!str_starts_with($cookieName, '__Host-')) {
+            throw new InvalidArgumentException('Legacy CSRF cookie must use a __Host- name.');
         }
 
-        if (!$secure || $path !== '/' || $domain !== '') {
-            throw new InvalidArgumentException(
-                'Legacy CSRF cookie requires Secure, Path=/ and no Domain attribute.',
-            );
-        }
-
+        $this->definition = new CookieDefinition(
+            name: $cookieName,
+            path: $path,
+            domain: $domain === '' ? null : $domain,
+            secure: $secure,
+            sameSite: SameSite::fromString($sameSite),
+        );
+        // Validate the configured lifetime before the first token is generated.
+        $this->definition->createForLifetime('', $ttl, time());
     }
 
     #[\Override]
     public function generate(): string
     {
         $token = RandomToken::generateHex(self::TOKEN_BYTES);
-        $this->setCookie($token);
+        $this->setCookie($this->definition->createForLifetime($token, $this->ttl, time()));
         $this->token = $token;
         $this->tokenRead = true;
 
@@ -96,34 +89,23 @@ final class CookieCsrfTokenManager implements CsrfTokenManagerInterface
 
     public function clear(): void
     {
-        $this->setCookie('', time() - 3600);
+        $this->setCookie($this->definition->expire());
         $this->token = null;
         $this->tokenRead = true;
     }
 
-    private static function expiryForLifetime(int $ttl): int
+    private function setCookie(#[\SensitiveParameter] Cookie $cookie): void
     {
-        $now = time();
-        // PHP's setcookie() rejects years above 9999. Check before adding
-        // so an invalid configuration cannot overflow the integer range.
-        $maxExpiry = min(PHP_INT_MAX, 253402300799);
-        if ($ttl < 1 || $ttl > $maxExpiry - $now) {
-            throw new InvalidArgumentException('CSRF cookie lifetime is outside the supported expiry range.');
-        }
+        $definition = $cookie->definition;
 
-        return $now + $ttl;
-    }
-
-    private function setCookie(string $value, ?int $expires = null): void
-    {
-        $expires ??= self::expiryForLifetime($this->ttl);
-
-        if (!setcookie($this->cookieName, $value, [
-            'expires' => $expires,
-            'path' => $this->path,
-            'secure' => $this->secure,
-            'httponly' => true,
-            'samesite' => $this->sameSite,
+        // The cookie object already contains a validated wire value.
+        // PHP's native SAPI implements actual header emission and deletion.
+        if (!setrawcookie($definition->name, $cookie->value, [
+            'expires' => $cookie->expiresAt ?? 0,
+            'path' => $definition->path ?? '',
+            'secure' => $definition->secure,
+            'httponly' => $definition->httpOnly,
+            'samesite' => $definition->sameSite?->value ?? '',
         ])) {
             throw new RuntimeException('Could not publish CSRF cookie.');
         }
