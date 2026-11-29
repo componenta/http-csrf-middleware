@@ -232,7 +232,7 @@ To reduce cookie-injection risk, its cookie is now constrained to `__Host-` sema
 
 The default name is `__Host-csrf_token`.
 
-These constraints follow the current cookie standard, RFC 10025 (July 2026), which obsoletes RFC 6265 and defines `__Host-` as Secure, host-only, and `Path=/`. SameSite remains defense in depth; the CSRF token is still required.
+These constraints follow the modern cookie prefix rules in the RFC 6265bis draft: `__Host-` requires Secure, host-only scope, and `Path=/`. RFC 6265 remains the published baseline; as of 2026-11-29 the successor is pending final approval in the RFC Editor queue. SameSite remains defense in depth; the CSRF token is still required.
 
 ## Verification
 
@@ -250,7 +250,7 @@ GitHub Actions verifies:
 - OWASP Cross-Site Request Forgery Prevention Cheat Sheet;
 - RFC 9110 safe-method and HTTP semantics;
 - RFC 6454 origin semantics;
-- RFC 10025 cookie security and `__Host-` prefix semantics;
+- RFC 6265 and the RFC 6265bis draft's `__Host-` prefix semantics;
 - Fetch Metadata request-header guidance;
 - OWASP path-confusion/canonicalization guidance for security-relevant path matching.
 

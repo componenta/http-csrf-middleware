@@ -18,7 +18,7 @@
 
 ### Documentation
 - Clarified that RFC 9110 safe methods must not be used for requested state changes.
-- Updated cookie guidance to RFC 10025, which obsoletes RFC 6265 and standardizes the `__Host-` prefix constraints used by the legacy cookie manager.
+- Updated cookie guidance to RFC 6265 and the pending RFC 6265bis successor, including the `__Host-` prefix constraints used by the legacy cookie manager.
 
 ### Verification
 - PHP 8.4 and 8.5, lowest and highest dependency sets.
