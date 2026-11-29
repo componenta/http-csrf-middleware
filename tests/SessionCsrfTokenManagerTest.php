@@ -9,6 +9,8 @@ use Componenta\Http\Middleware\Csrf\CsrfMiddleware;
 use Componenta\Session\Session;
 use Componenta\Session\SessionId;
 use Componenta\Session\SessionInterface;
+use Componenta\Session\SessionManager;
+use Componenta\Session\Storage\ArraySessionStorage;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -20,13 +22,19 @@ final class SessionCsrfTokenManagerTest extends TestCase
 {
     public function testTokenIsStoredAndInvalidatedAfterSessionIdRotation(): void
     {
-        $session = new Session(new SessionId('first-session'));
+        $storage = new ArraySessionStorage();
+        $sessions = new SessionManager($storage);
+        $session = $sessions->start();
         $manager = new SessionCsrfTokenManager($session);
         self::assertNull($manager->getActive());
         $token = $manager->generate();
         self::assertSame($token, (new SessionCsrfTokenManager($session))->getActive());
         self::assertTrue($manager->validate($token));
-        $session->id = new SessionId('rotated-session');
+        $sessions->save($session);
+        $oldId = $session->id;
+        $sessions->regenerate($session);
+        self::assertFalse($session->id->equals($oldId));
+        self::assertFalse($storage->exists($oldId));
         self::assertNull($manager->getActive());
         self::assertFalse($manager->validate($token));
         $replacement = $manager->generate();
