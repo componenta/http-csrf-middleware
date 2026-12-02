@@ -27,6 +27,7 @@ jobs:
           coverage: none
           tools: composer:2.9.8@sha256:59b2c50e10cafa0d8efc19ede9a326d782f096c674a26baf98cf042ce23de890
       - run: composer validate --strict
+      - uses: ./.github/actions/tagged-dependencies
       - if: matrix.dependencies == 'highest'
         run: composer update --no-interaction --prefer-dist --no-progress
       - if: matrix.dependencies == 'lowest'
@@ -46,6 +47,7 @@ jobs:
           php-version: '8.5'
           coverage: pcov
           tools: composer:2.9.8@sha256:59b2c50e10cafa0d8efc19ede9a326d782f096c674a26baf98cf042ce23de890
+      - uses: ./.github/actions/tagged-dependencies
       - run: composer update --no-interaction --prefer-dist --no-progress
       - run: composer audit
       - run: composer mutation

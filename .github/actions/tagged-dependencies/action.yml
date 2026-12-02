@@ -1,0 +1,14 @@
+name: Configure tagged Componenta dependencies
+description: Resolve tagged dependencies from the official repositories before Packagist indexing.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        composer config repositories.http-cookie vcs https://github.com/componenta/http-cockie.git
+        composer config repositories.random-token vcs https://github.com/componenta/random-token.git
+        composer config repositories.session vcs https://github.com/componenta/session.git
+        composer config repositories.file-reader vcs https://github.com/componenta/file-reader.git
+        composer config repositories.file-writer vcs https://github.com/componenta/file-writer.git
+        composer config repositories.resource-stream-reader vcs https://github.com/componenta/resource-stream-reader.git
+        composer config repositories.resource-stream-writer vcs https://github.com/componenta/resource-stream-writer.git
