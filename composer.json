@@ -56,11 +56,5 @@
     "prefer-stable": true,
     "suggest": {
         "componenta/session": "Enables SessionCsrfTokenManager for PSR-7 request-scoped Componenta sessions."
-    },
-    "extra": {
-        "branch-alias": {
-            "dev-fix/middleware-security-audit": "4.0.x-dev",
-            "dev-refactor/shared-http-cookie": "4.0.x-dev"
-        }
     }
 }
