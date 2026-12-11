@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Http\Middleware\Csrf;
 
 use Componenta\Http\HttpMethod;
+use Componenta\Http\HttpToken;
 use Componenta\Http\Origin;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -46,7 +47,7 @@ final class CsrfMiddleware implements MiddlewareInterface
         ?string $targetOrigin = null,
         private readonly bool $exposeTokenManager = true,
     ) {
-        if (preg_match("@^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$@D", $headerName) !== 1) {
+        if (!HttpToken::isValid($headerName)) {
             throw new InvalidArgumentException('CSRF token header name must be a valid HTTP field name.');
         }
 
