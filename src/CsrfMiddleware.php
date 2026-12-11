@@ -194,42 +194,23 @@ final class CsrfMiddleware implements MiddlewareInterface
             );
         }
 
-        if ($hasOrigin) {
-            $origins = $request->getHeader('Origin');
-            $source = count($origins) === 1 ? Origin::fromSerialized(array_values($origins)[0]) : null;
-
-            if ($source === null) {
-                throw new InvalidCsrfTokenException('origin_malformed', 'Origin header is malformed');
-            }
-
-            if ($source->opaque) {
-                throw new InvalidCsrfTokenException('origin_null', 'Opaque Origin is not trusted');
-            }
-
-            if ($source->equals($target) || $this->isTrustedOrigin($source)) {
-                return;
-            }
-
+        $source = Origin::fromRequestHeaders(
+            $hasOrigin ? $request->getHeader('Origin') : null,
+            $hasOrigin ? null : $request->getHeader('Referer'),
+        );
+        if ($source === null || (!$hasOrigin && $source->opaque)) {
             throw new InvalidCsrfTokenException(
-                'origin_mismatch',
-                'Origin header does not match target origin',
+                $hasOrigin ? 'origin_malformed' : 'referer_malformed',
+                $hasOrigin ? 'Origin header is malformed' : 'Referer header is malformed',
             );
         }
-
-        $referers = $request->getHeader('Referer');
-        $source = count($referers) === 1 ? Origin::fromUri(array_values($referers)[0]) : null;
-
-        if ($source === null || $source->opaque) {
-            throw new InvalidCsrfTokenException(
-                'referer_malformed',
-                'Referer header is malformed',
-            );
+        if ($source->opaque) {
+            throw new InvalidCsrfTokenException('origin_null', 'Opaque Origin is not trusted');
         }
-
         if (!$source->equals($target) && !$this->isTrustedOrigin($source)) {
             throw new InvalidCsrfTokenException(
-                'referer_mismatch',
-                'Referer origin does not match target origin',
+                $hasOrigin ? 'origin_mismatch' : 'referer_mismatch',
+                $hasOrigin ? 'Origin header does not match target origin' : 'Referer origin does not match target origin',
             );
         }
     }
