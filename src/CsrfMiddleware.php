@@ -7,6 +7,7 @@ namespace Componenta\Http\Middleware\Csrf;
 use Componenta\Http\HttpMethod;
 use Componenta\Http\HttpToken;
 use Componenta\Http\Origin;
+use Componenta\Http\Vary;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -301,37 +302,7 @@ final class CsrfMiddleware implements MiddlewareInterface
             return $response;
         }
 
-        $current = [];
-
-        foreach ($response->getHeader('Vary') as $line) {
-            foreach (explode(',', $line) as $part) {
-                $value = trim($part);
-
-                if ($value === '') {
-                    continue;
-                }
-
-                if ($value === '*') {
-                    return $response->withHeader('Vary', '*');
-                }
-
-                $key = strtolower($value);
-
-                if (!array_key_exists($key, $current)) {
-                    $current[$key] = $value;
-                }
-            }
-        }
-
-        foreach ($headers as $header) {
-            $key = strtolower($header);
-
-            if (!array_key_exists($key, $current)) {
-                $current[$key] = $header;
-            }
-        }
-
-        return $response->withHeader('Vary', array_values($current));
+        return $response->withHeader('Vary', Vary::merge($response->getHeader('Vary'), ...$headers));
     }
 
     private function forbidden(string $reason): ResponseInterface

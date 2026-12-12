@@ -4,7 +4,7 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "componenta/http": "^2.1",
+        "componenta/http": "^2.2",
         "componenta/http-cookie": "^1.0",
         "componenta/random-token": "^1.0",
         "php": "^8.4",

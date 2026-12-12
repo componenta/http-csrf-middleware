@@ -401,17 +401,46 @@ final class CsrfMiddlewareTest extends TestCase
         );
     }
 
+    public function testVaryMergesNamesAsSeparateValuesKeepingTheFirstSpelling(): void
+    {
+        $manager = $this->manager('session-A');
+        $middleware = new CsrfMiddleware($manager, new Psr17Factory());
+        $handler = new CsrfProtectedHandler(new Response(204, [
+            'Vary' => ['Accept-Encoding, oRiGin, ', 'accept-encoding, , X-Locale'],
+        ]));
+        $request = $this->unsafeRequest()->withHeader('X-CSRF-Token', $manager->generate());
+
+        $response = $middleware->process($request, $handler);
+
+        self::assertSame(
+            ['Accept-Encoding', 'oRiGin', 'X-Locale', 'Referer', 'Sec-Fetch-Site'],
+            $response->getHeader('Vary'),
+        );
+    }
+
+    public function testDisabledChecksLeaveTheOriginalVaryLinesUntouched(): void
+    {
+        $manager = $this->manager('session-A');
+        $middleware = new CsrfMiddleware($manager, new Psr17Factory(), checkOrigin: false, checkFetchMetadata: false);
+        $original = new Response(204, ['Vary' => ['Accept-Encoding, Origin', 'origin']]);
+        $request = $this->unsafeRequest()->withHeader('X-CSRF-Token', $manager->generate());
+
+        $response = $middleware->process($request, new CsrfProtectedHandler($original));
+
+        self::assertSame($original, $response);
+    }
+
     public function testSuccessfulUnsafeResponsePreservesVaryWildcard(): void
     {
         $middleware = new CsrfMiddleware($this->manager('session-A'), new Psr17Factory());
-        $handler = new CsrfProtectedHandler(new Response(204, ['Vary' => '*']));
+        $handler = new CsrfProtectedHandler(new Response(204, ['Vary' => ['Origin', 'X-Locale, *, Accept']]));
         $request = $this->unsafeRequest()
             ->withHeader('Sec-Fetch-Site', 'same-origin')
             ->withHeader('X-CSRF-Token', $this->manager('session-A')->generate());
 
         $response = $middleware->process($request, $handler);
 
-        self::assertSame('*', $response->getHeaderLine('Vary'));
+        self::assertSame(['*'], $response->getHeader('Vary'));
     }
 
     public function testExcludedSafePathBypassesTokenInjection(): void
