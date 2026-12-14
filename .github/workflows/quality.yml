@@ -32,8 +32,8 @@ jobs:
 
         name: Pin componenta/http with the shared Vary merger
         if: >-
-          github.ref == 'refs/heads/refactor/shared-contracts-20261212' ||
-          github.head_ref == 'refactor/shared-contracts-20261212'
+          github.ref == 'refs/heads/dev' ||
+          github.head_ref == 'dev'
         shell: bash
         run: |
           set -euo pipefail
@@ -61,8 +61,8 @@ jobs:
 
         name: Verify the installed HTTP primitives
         if: >-
-          github.ref == 'refs/heads/refactor/shared-contracts-20261212' ||
-          github.head_ref == 'refactor/shared-contracts-20261212'
+          github.ref == 'refs/heads/dev' ||
+          github.head_ref == 'dev'
         shell: bash
         run: |
           php -r '
