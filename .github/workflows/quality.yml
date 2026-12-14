@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  HTTP_PRIMITIVES_SHA: b2f373114fe45e82d38ac882b0fa021239582112
+  HTTP_PRIMITIVES_SHA: d4706875396bdea2462aa4efa1a458c0ec1a3f89
 
 jobs:
   test:
@@ -28,39 +28,10 @@ jobs:
           coverage: none
           tools: composer:2.9.8@sha256:59b2c50e10cafa0d8efc19ede9a326d782f096c674a26baf98cf042ce23de890
       - run: composer validate --strict
-      - &pin_http_origin
-        name: Use the exact CSRF and HTTP origin sources
-        if: github.ref == 'refs/heads/refactor/shared-auth-login-and-origin'
-        shell: bash
-        env:
-          CSRF_SOURCE_SHA: 62d94ad8c81d098f0d61ab23a725456bd6b93aa6
-          HTTP_SOURCE_SHA: 39199d5447410dad0141f4e3793e71872eb4aba3
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$CSRF_SOURCE_SHA"
-          git diff --exit-code "$CSRF_SOURCE_SHA" HEAD -- . ':(exclude).github/workflows/quality.yml'
-          git checkout --quiet --detach "$CSRF_SOURCE_SHA"
-          test "$(git rev-parse HEAD)" = "$CSRF_SOURCE_SHA"
-          echo "Verified CSRF source $CSRF_SOURCE_SHA"
-
-          http="$RUNNER_TEMP/componenta-http-origin"
-          git init --quiet "$http"
-          git -C "$http" fetch --no-tags --depth=1 https://github.com/componenta/http.git "$HTTP_SOURCE_SHA"
-          git -C "$http" checkout --quiet --detach FETCH_HEAD
-          test "$(git -C "$http" rev-parse HEAD)" = "$HTTP_SOURCE_SHA"
-          repository="$(php -r '
-              echo json_encode([
-                  "type" => "path",
-                  "url" => $argv[1],
-                  "options" => ["symlink" => false, "reference" => "auto", "versions" => ["componenta/http" => "2.1.0"]],
-              ], JSON_THROW_ON_ERROR);
-          ' "$http")"
-          composer config repositories.http-origin --json "$repository"
       - &pin_http_primitives
 
         name: Pin componenta/http with the shared Vary merger
         if: >-
-          github.ref == 'refs/heads/refactor/shared-http-tokens' ||
           github.ref == 'refs/heads/refactor/shared-contracts-20261212' ||
           github.head_ref == 'refactor/shared-contracts-20261212'
         shell: bash
@@ -86,29 +57,10 @@ jobs:
         run: composer update --no-interaction --prefer-dist --no-progress
       - if: matrix.dependencies == 'lowest'
         run: composer update --no-interaction --prefer-dist --prefer-lowest --prefer-stable --no-progress
-      - &verify_http_origin
-        name: Verify the installed HTTP origin source
-        if: github.ref == 'refs/heads/refactor/shared-auth-login-and-origin'
-        shell: bash
-        env:
-          HTTP_SOURCE_SHA: 39199d5447410dad0141f4e3793e71872eb4aba3
-        run: |
-          set -euo pipefail
-          php -r '
-              $lock = json_decode(file_get_contents("composer.lock"), true, flags: JSON_THROW_ON_ERROR);
-              $packages = array_column($lock["packages"], null, "name");
-              $dist = $packages["componenta/http"]["dist"] ?? [];
-              if (($dist["type"] ?? null) !== "path" || ($dist["reference"] ?? null) !== getenv("HTTP_SOURCE_SHA")) {
-                  throw new RuntimeException("Expected the pinned HTTP source in Composer lock.");
-              }
-          '
-          diff -qr "$RUNNER_TEMP/componenta-http-origin/src" vendor/componenta/http/src
-          echo "Verified installed HTTP source $HTTP_SOURCE_SHA"
       - &verify_http_primitives
 
         name: Verify the installed HTTP primitives
         if: >-
-          github.ref == 'refs/heads/refactor/shared-http-tokens' ||
           github.ref == 'refs/heads/refactor/shared-contracts-20261212' ||
           github.head_ref == 'refactor/shared-contracts-20261212'
         shell: bash
@@ -141,10 +93,8 @@ jobs:
           coverage: pcov
           tools: composer:2.9.8@sha256:59b2c50e10cafa0d8efc19ede9a326d782f096c674a26baf98cf042ce23de890
       - run: composer validate --strict
-      - *pin_http_origin
       - *pin_http_primitives
       - run: composer update --no-interaction --prefer-dist --no-progress
       - *verify_http_primitives
-      - *verify_http_origin
       - run: composer audit
       - run: composer mutation
