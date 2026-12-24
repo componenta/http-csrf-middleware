@@ -18,8 +18,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 final class CsrfMiddleware implements MiddlewareInterface
 {
     public const string ATTR_TOKEN = 'csrf_token';
-    /** @deprecated Pass the token manager explicitly to consumers instead. */
-    public const string ATTR_TOKEN_MANAGER = 'csrf_token_manager';
 
     /** @var list<Origin> */
     private readonly array $trustedOrigins;
@@ -46,7 +44,6 @@ final class CsrfMiddleware implements MiddlewareInterface
         private readonly bool $allowMissingOrigin = false,
         private readonly bool $debugFailureHeader = false,
         ?string $targetOrigin = null,
-        private readonly bool $exposeTokenManager = true,
     ) {
         if (!HttpToken::isValid($headerName)) {
             throw new InvalidArgumentException('CSRF token header name must be a valid HTTP field name.');
@@ -278,11 +275,7 @@ final class CsrfMiddleware implements MiddlewareInterface
     private function injectToken(ServerRequestInterface $request, CsrfTokenManagerInterface $manager): ServerRequestInterface
     {
         $token = $manager->getActive() ?? $manager->generate();
-        $request = $request->withAttribute(self::ATTR_TOKEN, $token);
-
-        return $this->exposeTokenManager
-            ? $request->withAttribute(self::ATTR_TOKEN_MANAGER, $manager)
-            : $request->withoutAttribute(self::ATTR_TOKEN_MANAGER);
+        return $request->withoutAttribute('csrf_token_manager')->withAttribute(self::ATTR_TOKEN, $token);
     }
 
     private function addSecurityVary(ResponseInterface $response): ResponseInterface

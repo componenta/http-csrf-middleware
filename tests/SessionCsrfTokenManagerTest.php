@@ -6,7 +6,9 @@ namespace Componenta\Http\Middleware\Csrf\Tests;
 
 use Componenta\Http\Middleware\Csrf\SessionCsrfTokenManager;
 use Componenta\Http\Middleware\Csrf\CsrfMiddleware;
+use Componenta\Session\Middleware\SessionMiddleware;
 use Componenta\Session\Session;
+use Componenta\Session\SessionConfig;
 use Componenta\Session\SessionId;
 use Componenta\Session\SessionInterface;
 use Componenta\Session\SessionManager;
@@ -20,6 +22,41 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final class SessionCsrfTokenManagerTest extends TestCase
 {
+    public function testFormSubmissionResumesTheSessionFromItsCookie(): void
+    {
+        $factory = new Psr17Factory();
+        $storage = new ArraySessionStorage();
+        $session = new SessionMiddleware(new SessionManager($storage, config: new SessionConfig(gcProbability: 0)));
+        $csrf = new CsrfMiddleware(SessionCsrfTokenManager::fromRequest(...), $factory);
+        $form = $this->createStub(RequestHandlerInterface::class);
+        $form->method('handle')->willReturnCallback(static function (ServerRequestInterface $request) use ($factory): ResponseInterface {
+            $token = $request->getAttribute(CsrfMiddleware::ATTR_TOKEN);
+            self::assertIsString($token);
+            self::assertNull($request->getAttribute('csrf_token_manager'));
+            return $factory->createResponse()->withBody($factory->createStream($token));
+        });
+        $handler = $this->createStub(RequestHandlerInterface::class);
+        $handler->method('handle')->willReturnCallback(
+            static fn (ServerRequestInterface $request): ResponseInterface => $csrf->process($request, $form),
+        );
+        $get = $factory->createServerRequest('GET', 'https://example.test/form');
+        $page = $session->process($get, $handler);
+        self::assertCount(1, $page->getHeader('Set-Cookie'));
+        $cookie = explode(';', $page->getHeaderLine('Set-Cookie'), 2)[0];
+        self::assertStringStartsWith('__Host-id=', $cookie);
+        $token = (string) $page->getBody();
+        self::assertNotSame('', $token);
+
+        $post = $get->withMethod('POST')->withHeader('Origin', 'https://example.test')
+            ->withHeader('Cookie', $cookie)->withParsedBody(['_csrf_token' => $token]);
+        $response = $session->process($post, $handler);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame($token, (string) $response->getBody());
+        self::assertFalse($response->hasHeader('Set-Cookie'));
+        self::assertSame('no-store, private', $response->getHeaderLine('Cache-Control'));
+    }
+
     public function testTokenIsStoredAndInvalidatedAfterSessionIdRotation(): void
     {
         $storage = new ArraySessionStorage();
@@ -140,7 +177,6 @@ final class SessionCsrfTokenManagerTest extends TestCase
             SessionCsrfTokenManager::fromRequest(...),
             $factory,
             targetOrigin: 'https://example.test',
-            exposeTokenManager: false,
         );
         $handler = new class implements RequestHandlerInterface {
             public int $calls = 0;

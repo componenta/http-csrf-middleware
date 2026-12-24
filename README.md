@@ -19,7 +19,6 @@ The package has no config provider. Construct the middleware and a PSR-17 respon
 | `HmacCsrfTokenManager` | Stateless token signed with a server secret and bound to trusted session state. |
 | `SessionCsrfTokenManager` | Session-bound synchronizer token stored in Componenta Session (optional `componenta/session` integration). |
 | `NativeSessionCsrfTokenManager` | Session-bound synchronizer token stored in a native PHP session. |
-| `CookieCsrfTokenManager` | Legacy double-submit mode only; deprecated for new integrations. |
 
 For Auth 3 browser sessions use `AuthSessionCsrfTokenManager` / `AuthSessionCsrfMiddleware` from `componenta/auth-session-http`. They bind the token to the authenticated session UUID and credential generation.
 
@@ -219,21 +218,6 @@ $tokens = new NativeSessionCsrfTokenManager();
 
 Session identifier rotation/fixation prevention remains the responsibility of the authentication/session layer. If an authentication handler regenerates the session ID, obtain a new CSRF token for subsequent forms; the token issued before rotation is no longer valid.
 
-## Legacy cookie manager
-
-`CookieCsrfTokenManager` is deprecated for new code. It is an unsigned double-submit pattern and should be replaced with the session or HMAC managers.
-
-To reduce cookie-injection risk, its cookie is now constrained to `__Host-` semantics:
-
-- cookie name must start with `__Host-`;
-- `Secure=true`;
-- `Path=/`;
-- no `Domain` attribute.
-
-The default name is `__Host-csrf_token`.
-
-These constraints follow the modern cookie prefix rules in the RFC 6265bis draft: `__Host-` requires Secure, host-only scope, and `Path=/`. RFC 6265 remains the published baseline; as of 2026-11-29 the successor is pending final approval in the RFC Editor queue. SameSite remains defense in depth; the CSRF token is still required.
-
 ## Verification
 
 GitHub Actions verifies:
@@ -250,13 +234,14 @@ GitHub Actions verifies:
 - OWASP Cross-Site Request Forgery Prevention Cheat Sheet;
 - RFC 9110 safe-method and HTTP semantics;
 - RFC 6454 origin semantics;
-- RFC 6265 and the RFC 6265bis draft's `__Host-` prefix semantics;
 - Fetch Metadata request-header guidance;
 - OWASP path-confusion/canonicalization guidance for security-relevant path matching.
 
 ## Long-running workers
 
-A shared `CsrfMiddleware` can receive a closure instead of a fixed token manager. The closure receives the current PSR-7 request and must return a manager bound to its trusted session context; it is invoked once per non-excluded request after applicable origin checks. Do not retain request-specific managers in shared services. The `csrf_token_manager` request attribute is deprecated; set `exposeTokenManager: false` to remove it now. It defaults to true for existing integrations. Excluded path prefixes must be plain paths: percent escapes, semicolons, repeated slashes, control characters, and dot segments are rejected both at configuration and matching time.
+A shared `CsrfMiddleware` can receive a closure that resolves the manager for the current PSR-7 request. It runs once per non-excluded request that passes the applicable origin checks. Keep the manager scoped to the request. Handlers receive the token in `CsrfMiddleware::ATTR_TOKEN`.
+
+Excluded path prefixes must be plain paths. The middleware rejects percent escapes, semicolons, repeated slashes, control characters and dot segments when configuring or matching an exclusion.
 
 
 ## Componenta Session manager
@@ -271,7 +256,6 @@ $csrf = new CsrfMiddleware(
     SessionCsrfTokenManager::fromRequest(...),
     $responseFactory,
     targetOrigin: 'https://shop.example',
-    exposeTokenManager: false,
 );
 ```
 
@@ -279,10 +263,8 @@ $csrf = new CsrfMiddleware(
 
 Responses that actually expose a per-session token must not be stored in shared caches: set `Cache-Control: private, no-store` on those responses. Do not treat `Vary: Origin` as a substitute for session-specific cache isolation.
 
-The legacy cookie manager rejects lifetimes that cannot be represented as a native PHP cookie expiry (including integer overflow or an expiry after year 9999).
-
 ## Migration to 4.x
 
 Use `Componenta\Http\Origin` from `componenta/http` 2.x instead of the former CSRF-local class. For PSR-7 requests, pass URI scheme, host and port to `Origin::fromComponents()`. CSRF authorization and token policies remain in this package.
 
-The deprecated cookie manager publishes the shared Cookie wire representation through native SAPI headers, preserving unrelated Set-Cookie fields and rejecting ambiguous scopes. It is not suitable for RoadRunner or another non-SAPI response pipeline; use a request-scoped session or HMAC manager instead. Input limits are configurable through `CookieHeaderLimits`.
+Replace `CookieCsrfTokenManager` with `SessionCsrfTokenManager`, `NativeSessionCsrfTokenManager` (requires `ext-session`) or `HmacCsrfTokenManager`. Render a fresh form after switching. Remove the `exposeTokenManager` argument. Read `CsrfMiddleware::ATTR_TOKEN` in handlers and inject the manager explicitly where needed. The middleware removes the former `csrf_token_manager` attribute when adding the token.

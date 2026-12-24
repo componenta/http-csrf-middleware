@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Breaking changes
+- The middleware publishes only the token via `CsrfMiddleware::ATTR_TOKEN`. Remove the `exposeTokenManager` argument and inject a request-scoped manager where needed.
+- Removed the deprecated `CookieCsrfTokenManager` and its direct dependency on HTTP Cookie. Use the Componenta Session, native PHP session or HMAC manager.
 - The native PHP session manager formerly named `SessionCsrfTokenManager` is now `NativeSessionCsrfTokenManager`. Update imports and constructor calls for native PHP sessions.
 - The Componenta Session adapter formerly named `ComponentaSessionCsrfTokenManager` is now `SessionCsrfTokenManager`. It accepts `Componenta\Session\SessionInterface` and supports the request-scoped `fromRequest()` resolver. The former name is removed; no compatibility aliases are provided.
 - Native PHP session tokens now include a binding to the current session identifier. Previously stored unbound tokens are invalidated on upgrade.

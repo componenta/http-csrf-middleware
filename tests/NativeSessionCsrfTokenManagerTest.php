@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Http\Middleware\Csrf\Tests;
 
 use Componenta\Http\Middleware\Csrf\NativeSessionCsrfTokenManager;
+use Componenta\Stdlib\RandomToken;
 use PHPUnit\Framework\Attributes\BackupGlobals;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -36,6 +37,14 @@ final class NativeSessionCsrfTokenManagerTest extends TestCase
         $replacement = $manager->generate();
         self::assertTrue($manager->validate($replacement));
         self::assertFalse($manager->validate($token));
+    }
+
+    public function testSessionDataSurvivesClosingAndReopeningTheNativeHandler(): void
+    {
+        $token = (new NativeSessionCsrfTokenManager())->generate();
+        self::assertTrue(session_write_close());
+
+        self::assertTrue((new NativeSessionCsrfTokenManager())->validate($token));
     }
 
     public function testNativeSessionRotationInvalidatesOldTokenEvenWhenSessionDataSurvives(): void
@@ -138,13 +147,29 @@ final class NativeSessionCsrfTokenManagerTest extends TestCase
     }
 }
 
-final class InMemoryCsrfSessionHandler implements \SessionHandlerInterface
+final class InMemoryCsrfSessionHandler implements \SessionHandlerInterface, \SessionIdInterface, \SessionUpdateTimestampHandlerInterface
 {
+    /** @var array<array-key, string> */
+    private array $records = [];
+
     public function __construct(private bool $available = true) {}
     public function open(string $path, string $name): bool { return $this->available; }
     public function close(): bool { return true; }
-    public function read(string $id): string { return ''; }
-    public function write(string $id, string $data): bool { return true; }
-    public function destroy(string $id): bool { return true; }
+    public function create_sid(): string { return RandomToken::generateHex(16); }
+    public function validateId(string $id): bool { return isset($this->records[$id]); }
+    public function read(string $id): string { return $this->records[$id] ?? ''; }
+    public function updateTimestamp(string $id, string $data): bool { return $this->validateId($id); }
     public function gc(int $max_lifetime): int { return 0; }
+
+    public function write(string $id, string $data): bool
+    {
+        $this->records[$id] = $data;
+        return true;
+    }
+
+    public function destroy(string $id): bool
+    {
+        unset($this->records[$id]);
+        return true;
+    }
 }

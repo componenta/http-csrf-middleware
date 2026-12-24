@@ -54,19 +54,20 @@ final class SecurityRegressionTest extends TestCase
                 return $request->getAttribute('session') === 'a' ? $first : $second;
             },
             $factory,
-            exposeTokenManager: false,
         );
         $handler = new class implements RequestHandlerInterface {
             /** @var list<array{mixed, mixed}> */
             public array $tokens = [];
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
-                $this->tokens[] = [$request->getAttribute(CsrfMiddleware::ATTR_TOKEN), $request->getAttribute(CsrfMiddleware::ATTR_TOKEN_MANAGER)];
+                $this->tokens[] = [$request->getAttribute(CsrfMiddleware::ATTR_TOKEN), $request->getAttribute('csrf_token_manager')];
                 return (new Psr17Factory())->createResponse(204);
             }
         };
         foreach (['a', 'b'] as $session) {
-            $request = $factory->createServerRequest('GET', 'https://example.test/')->withAttribute('session', $session);
+            $request = $factory->createServerRequest('GET', 'https://example.test/')
+                ->withAttribute('session', $session)
+                ->withAttribute('csrf_token_manager', $first);
             self::assertSame(204, $middleware->process($request, $handler)->getStatusCode());
         }
         self::assertSame(2, $calls);

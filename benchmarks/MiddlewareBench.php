@@ -30,7 +30,7 @@ final class CsrfBench
         $factory = new Psr17Factory();
         $this->manager = new HmacCsrfTokenManager(str_repeat('k', 32), 600, 'benchmark-session', static fn(): int => 1000);
         $this->token = $this->manager->generate();
-        $this->middleware = new CsrfMiddleware($this->manager, $factory, targetOrigin: 'https://app.example.test', exposeTokenManager: false);
+        $this->middleware = new CsrfMiddleware($this->manager, $factory, targetOrigin: 'https://app.example.test');
         $this->safe = $factory->createServerRequest('GET', 'https://app.example.test/');
         $this->valid = $factory->createServerRequest('POST', 'https://app.example.test/')
             ->withHeader('Origin', 'https://app.example.test')

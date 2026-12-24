@@ -17,7 +17,6 @@ composer require componenta/http-csrf-middleware
 | `HmacCsrfTokenManager` | Stateless HMAC-токен, привязанный к доверенному session context. |
 | `SessionCsrfTokenManager` | Токен, привязанный к серверной сессии Componenta Session (необязательная зависимость `componenta/session`). |
 | `NativeSessionCsrfTokenManager` | Токен, привязанный к нативной PHP-сессии. |
-| `CookieCsrfTokenManager` | Только legacy double-submit; для новых интеграций deprecated. |
 
 Для Auth 3 используйте `AuthSessionCsrfTokenManager` / `AuthSessionCsrfMiddleware` из `componenta/auth-session-http`.
 
@@ -180,21 +179,6 @@ $tokens = new NativeSessionCsrfTokenManager();
 
 Безопасное управление идентификаторами и защита от фиксации сессии остаются ответственностью слоя сессий и аутентификации. Если обработчик меняет идентификатор, выдавайте токен уже для новой сессии.
 
-## Legacy cookie manager
-
-`CookieCsrfTokenManager` deprecated для нового кода. Это unsigned double-submit pattern.
-
-Для снижения cookie-injection риска теперь обязательны `__Host-` semantics:
-
-- имя начинается с `__Host-`;
-- `Secure=true`;
-- `Path=/`;
-- `Domain` отсутствует.
-
-Default: `__Host-csrf_token`.
-
-Ограничения соответствуют проекту RFC 6265bis: `__Host-` требует Secure, области действия только текущего хоста и `Path=/`. Опубликованной основой остаётся RFC 6265; на 29.11.2026 новая редакция ожидает окончательного утверждения в очереди RFC Editor. SameSite остаётся defense in depth и не заменяет CSRF token.
-
 ## Проверка качества
 
 GitHub Actions проверяет PHP 8.4/8.5, lowest/highest dependencies, `composer validate --strict`, `composer audit`, PHPStan level max по `src/tests` и PHPUnit regression tests.
@@ -203,20 +187,18 @@ GitHub Actions проверяет PHP 8.4/8.5, lowest/highest dependencies, `com
 
 ## Долгоживущие процессы
 
-Вместо фиксированного менеджера в `CsrfMiddleware` можно передать замыкание, принимающее текущий PSR-7 запрос и возвращающее менеджер для доверенного контекста сессии. Атрибут `csrf_token_manager` устарел; параметр `exposeTokenManager: false` отключает его публикацию. Для совместимости значение по умолчанию пока `true`. Исключения путей не допускают percent-кодирование, точку с запятой, двойные слеши, управляющие символы и сегменты `.`/`..`.
+В `CsrfMiddleware` можно передать замыкание, принимающее текущий запрос PSR-7 и возвращающее менеджер для его сессии. Обработчик получает токен через `CsrfMiddleware::ATTR_TOKEN`. Не сохраняйте менеджер между запросами. Исключения путей не допускают процентное кодирование, точку с запятой, двойные слеши, управляющие символы и сегменты `.`/`..`.
 
 ## Интеграция с Componenta Session
 
-Установите необязательную зависимость `composer require componenta/session`. Разместите `SessionMiddleware` перед CSRF и передайте в `CsrfMiddleware` замыкание `SessionCsrfTokenManager::fromRequest(...)`, фабрику ответов, доверенный `targetOrigin` и `exposeTokenManager: false`. `SessionCsrfTokenManager` принимает `Componenta\Session\SessionInterface` в конструкторе или получает его из текущего запроса PSR-7 через `fromRequest()`. Менеджер хранит случайный токен в текущей серверной сессии. При изменении идентификатора прежний токен теряет силу даже при сохранении данных сессии. Безопасное создание, хранение и регенерация идентификаторов остаются ответственностью слоя сессий. Для Auth используется отдельная интеграция. Если параллельные первые запросы должны получать один и тот же токен, хранилище сессий должно предотвращать потерю обновлений.
+Установите необязательную зависимость `composer require componenta/session`. Разместите `SessionMiddleware` перед CSRF и передайте в `CsrfMiddleware` замыкание `SessionCsrfTokenManager::fromRequest(...)`, фабрику ответов и доверенный `targetOrigin`. `SessionCsrfTokenManager` принимает `Componenta\Session\SessionInterface` в конструкторе или получает его из текущего запроса PSR-7 через `fromRequest()`. Менеджер хранит случайный токен в текущей серверной сессии. При изменении идентификатора прежний токен теряет силу даже при сохранении данных сессии. Безопасное создание, хранение и регенерация идентификаторов остаются ответственностью слоя сессий. Для Auth используется отдельная интеграция. Если параллельные первые запросы должны получать один и тот же токен, хранилище сессий должно предотвращать потерю обновлений.
 
 Ответы, раскрывающие токен конкретной сессии, должны иметь `Cache-Control: private, no-store`. `Vary: Origin` не изолирует данные отдельных сессий.
 
 Пустые и повторяющиеся значения выбранного заголовка `Origin` или `Referer` считаются некорректными. Разрешение отсутствующего origin не распространяется на некорректные заголовки. При наличии `Origin` переход к `Referer` не выполняется.
 
-Устаревший cookie-менеджер отклоняет сроки действия, которые невозможно представить как дату истечения PHP-cookie, включая переполнение целого числа и дату позднее 9999 года.
-
 ## Переход на 4.x
 
 Класс `Origin` перенесён в `Componenta\Http\Origin` из `componenta/http` 2.x. Для запроса PSR-7 передавайте схему, узел и порт URI в `Origin::fromComponents()`. Политики проверки источника и токенов остаются в этом пакете.
 
-Устаревший cookie-менеджер отправляет общее представление Cookie через нативные заголовки SAPI, сохраняя посторонние поля Set-Cookie и отклоняя неоднозначные области действия. Для RoadRunner и других сред без SAPI-ответа используйте менеджер сессии или HMAC. Ограничения входящих полей настраиваются через `CookieHeaderLimits`.
+Замените `CookieCsrfTokenManager` на `SessionCsrfTokenManager`, `NativeSessionCsrfTokenManager` (требуется `ext-session`) или `HmacCsrfTokenManager`. После перехода выдайте новую форму. Уберите аргумент `exposeTokenManager`. Получайте токен через `CsrfMiddleware::ATTR_TOKEN`, а сам менеджер при необходимости передавайте явно. При добавлении токена middleware удаляет прежний атрибут `csrf_token_manager`.
