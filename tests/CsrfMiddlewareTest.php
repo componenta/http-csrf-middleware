@@ -6,6 +6,7 @@ namespace Componenta\Http\Middleware\Csrf\Tests;
 
 use Componenta\Http\Middleware\Csrf\CsrfMiddleware;
 use Componenta\Http\Middleware\Csrf\HmacCsrfTokenManager;
+use Componenta\Http\Middleware\Csrf\InvalidCsrfTokenException;
 use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
@@ -241,7 +242,7 @@ final class CsrfMiddlewareTest extends TestCase
     {
         $handler = new CsrfProtectedHandler();
 
-        $response = (new CsrfMiddleware($this->manager('session-A'), new Psr17Factory()))
+        $response = (new CsrfMiddleware($this->manager('session-A'), new Psr17Factory(), debugFailureHeader: true))
             ->process(
                 (new ServerRequest('POST', '/change'))
                     ->withHeader('Origin', 'https://shop.example')
@@ -250,6 +251,7 @@ final class CsrfMiddlewareTest extends TestCase
             );
 
         self::assertSame(403, $response->getStatusCode());
+        self::assertSame('target_origin_invalid', $response->getHeaderLine('X-CSRF-Failure'));
         self::assertSame(0, $handler->calls);
     }
 
@@ -533,6 +535,11 @@ final class CsrfMiddlewareTest extends TestCase
                 new Psr17Factory(),
                 headerName: $value,
             ),
+            'fieldName' => new CsrfMiddleware(
+                $this->manager('session-A'),
+                new Psr17Factory(),
+                fieldName: $value,
+            ),
             'targetOrigin' => new CsrfMiddleware(
                 $this->manager('session-A'),
                 new Psr17Factory(),
@@ -550,12 +557,136 @@ final class CsrfMiddlewareTest extends TestCase
         yield 'trusted origin contains path' => ['trustedOrigin', 'https://example.test/path'];
         yield 'empty excluded path' => ['excludedPath', ''];
         yield 'root excluded path' => ['excludedPath', '/'];
+        yield 'duplicate separator excluded path' => ['excludedPath', '//'];
+        yield 'relative excluded path' => ['excludedPath', 'callback'];
+        yield 'query string excluded path' => ['excludedPath', '/callback?event=x'];
+        yield 'fragment excluded path' => ['excludedPath', '/callback#event'];
         yield 'dot-segment excluded path' => ['excludedPath', '/webhook/../admin'];
         yield 'encoded-separator excluded path' => ['excludedPath', '/webhook%2fadmin'];
         yield 'backslash excluded path' => ['excludedPath', '/webhook\\admin'];
         yield 'header injection' => ['headerName', "X-CSRF\r\nInjected"];
+        yield 'empty token field' => ['fieldName', ''];
+        yield 'token field too long' => ['fieldName', str_repeat('x', 257)];
+        yield 'token field with a control character' => ['fieldName', "csrf\x7f"];
         yield 'target origin contains path' => ['targetOrigin', 'https://example.test/path'];
         yield 'opaque target origin' => ['targetOrigin', 'null'];
+    }
+
+    public function testFormTokenFieldAtTheLengthLimitIsAccepted(): void
+    {
+        $field = str_repeat('x', 256);
+        $manager = $this->manager('session-A');
+        $request = $this->unsafeRequest()->withParsedBody([$field => $manager->generate()]);
+        $middleware = new CsrfMiddleware($manager, new Psr17Factory(), fieldName: $field);
+
+        self::assertSame(204, $middleware->process($request, new CsrfProtectedHandler())->getStatusCode());
+    }
+
+    public function testUppercaseCrossSiteMetadataStillUsesTheExplicitOriginPolicy(): void
+    {
+        $manager = $this->manager('session-A');
+        $request = $this->unsafeRequest()
+            ->withHeader('Origin', 'https://second.example')
+            ->withHeader('Sec-Fetch-Site', 'CROSS-SITE')
+            ->withHeader('X-CSRF-Token', $manager->generate());
+
+        $handler = new CsrfProtectedHandler();
+        $restricted = new CsrfMiddleware($manager, new Psr17Factory(), checkOrigin: false, debugFailureHeader: true);
+        $response = $restricted->process($request, $handler);
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('fetch_metadata_cross_site', $response->getHeaderLine('X-CSRF-Failure'));
+        self::assertSame(0, $handler->calls);
+
+        $allowlisted = new CsrfMiddleware(
+            $manager,
+            new Psr17Factory(),
+            trustedOrigins: ['https://first.example', 'https://second.example'],
+        );
+        self::assertSame(204, $allowlisted->process($request, $handler)->getStatusCode());
+        self::assertSame(1, $handler->calls);
+    }
+
+    #[DataProvider('missingOrUnusableCrossSiteOrigins')]
+    public function testCrossSiteMetadataRequiresAUsableTrustedOrigin(?string $origin): void
+    {
+        $manager = $this->manager('session-A');
+        $request = $this->unsafeRequest()->withoutHeader('Origin')
+            ->withHeader('Sec-Fetch-Site', 'cross-site')
+            ->withHeader('X-CSRF-Token', $manager->generate());
+        if ($origin !== null) {
+            $request = $request->withHeader('Origin', $origin);
+        }
+        $handler = new CsrfProtectedHandler();
+        $middleware = new CsrfMiddleware(
+            $manager,
+            new Psr17Factory(),
+            trustedOrigins: ['https://first.example'],
+            allowMissingOrigin: true,
+            debugFailureHeader: true,
+        );
+
+        $response = $middleware->process($request, $handler);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('fetch_metadata_cross_site', $response->getHeaderLine('X-CSRF-Failure'));
+        self::assertSame(0, $handler->calls);
+    }
+
+    /** @return iterable<string, array{?string}> */
+    public static function missingOrUnusableCrossSiteOrigins(): iterable
+    {
+        yield 'header absent' => [null];
+        yield 'opaque origin' => ['null'];
+        yield 'resource URI' => ['https://first.example/path'];
+    }
+
+    #[DataProvider('invalidOriginDiagnostics')]
+    public function testDistinguishesInvalidOriginAndRefererSources(string $header, string $value, string $reason): void
+    {
+        $manager = $this->manager('session-A');
+        $request = $this->unsafeRequest()->withoutHeader('Origin')
+            ->withHeader($header, $value)
+            ->withHeader('X-CSRF-Token', $manager->generate());
+        $handler = new CsrfProtectedHandler();
+        $middleware = new CsrfMiddleware($manager, new Psr17Factory(), debugFailureHeader: true);
+
+        $response = $middleware->process($request, $handler);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame($reason, $response->getHeaderLine('X-CSRF-Failure'));
+        self::assertSame(0, $handler->calls);
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function invalidOriginDiagnostics(): iterable
+    {
+        yield 'serialized origin contains a path' => ['Origin', 'https://shop.example/change', 'origin_malformed'];
+        yield 'valid opaque origin' => ['Origin', 'null', 'origin_null'];
+        yield 'referer lacks an authority' => ['Referer', '/change', 'referer_malformed'];
+        yield 'referer is another origin' => ['Referer', 'https://other.example/change', 'referer_mismatch'];
+    }
+
+    public function testTrailingSlashInExcludedPrefixStillMatchesItsOwnSegment(): void
+    {
+        $handler = new CsrfProtectedHandler();
+        $middleware = new CsrfMiddleware(
+            $this->manager('session-A'),
+            new Psr17Factory(),
+            excludedPaths: ['/callback/'],
+        );
+
+        self::assertSame(204, $middleware->process($this->unsafeRequest('/callback'), $handler)->getStatusCode());
+        self::assertSame(204, $middleware->process($this->unsafeRequest('/callback/complete'), $handler)->getStatusCode());
+        self::assertSame(403, $middleware->process($this->unsafeRequest('/callbacks'), $handler)->getStatusCode());
+        self::assertSame(2, $handler->calls);
+    }
+
+    public function testValidationExceptionRetainsReasonAndDiagnosticMessage(): void
+    {
+        $failure = new InvalidCsrfTokenException('origin_missing', 'Unsafe request has no origin');
+
+        self::assertSame('origin_missing', $failure->reason);
+        self::assertSame('Unsafe request has no origin', $failure->getMessage());
     }
 
     public function testFailureReasonHeaderIsOptInOnly(): void
