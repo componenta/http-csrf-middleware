@@ -9,6 +9,8 @@ use Componenta\Stdlib\RandomToken;
 use InvalidArgumentException;
 use RuntimeException;
 
+use function preg_match;
+
 final class NativeSessionCsrfTokenManager implements CsrfTokenManagerInterface
 {
     private const int TOKEN_BYTES = 32;

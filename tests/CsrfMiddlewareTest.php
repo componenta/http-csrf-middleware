@@ -7,6 +7,10 @@ namespace Componenta\Http\Middleware\Csrf\Tests;
 use Componenta\Http\Middleware\Csrf\CsrfMiddleware;
 use Componenta\Http\Middleware\Csrf\HmacCsrfTokenManager;
 use Componenta\Http\Middleware\Csrf\InvalidCsrfTokenException;
+use Componenta\Http\Middleware\Csrf\SessionCsrfTokenManager;
+use Componenta\Session\Session;
+use Componenta\Session\SessionId;
+use Componenta\Session\SessionInterface;
 use InvalidArgumentException;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
@@ -86,6 +90,33 @@ final class CsrfMiddlewareTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidFormTokens(): iterable
+    {
+        yield 'non-scalar form field' => [['first', 'second']];
+        yield 'incomplete session token' => ['a1'];
+    }
+
+    #[DataProvider('invalidFormTokens')]
+    public function testInvalidFormTokenDoesNotReachTheHandler(mixed $value): void
+    {
+        $middleware = new CsrfMiddleware(
+            SessionCsrfTokenManager::fromRequest(...),
+            new Psr17Factory(),
+            debugFailureHeader: true,
+        );
+        $request = $this->unsafeRequest()
+            ->withAttribute(SessionInterface::class, new Session(new SessionId('form-session')))
+            ->withParsedBody(['_csrf_token' => $value]);
+        $handler = new CsrfProtectedHandler();
+
+        $response = $middleware->process($request, $handler);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame('token_invalid', $response->getHeaderLine('X-CSRF-Failure'));
+        self::assertSame(0, $handler->calls);
+    }
+
     public function testMultipleTokenHeaderValuesAreRejected(): void
     {
         $token = $this->manager('session-A')->generate();
@@ -99,6 +130,18 @@ final class CsrfMiddlewareTest extends TestCase
 
         self::assertSame(403, $response->getStatusCode());
         self::assertSame(0, $handler->calls);
+    }
+
+    public function testMissingManagerFromResolverIsAConfigurationError(): void
+    {
+        $middleware = new CsrfMiddleware(
+            static fn(ServerRequestInterface $request): mixed => $request->getAttribute('manager'),
+            new Psr17Factory(),
+        );
+
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('CSRF manager resolver must return a token manager.');
+        $middleware->process(new ServerRequest('GET', 'https://shop.example/'), new CsrfProtectedHandler());
     }
 
     public function testSafeRequestReceivesTokenAndUnsafeMissingTokenIsRejected(): void

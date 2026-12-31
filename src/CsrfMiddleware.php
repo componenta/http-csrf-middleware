@@ -15,6 +15,11 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
+use function in_array;
+use function preg_match;
+use function str_contains;
+use function str_starts_with;
+
 final class CsrfMiddleware implements MiddlewareInterface
 {
     public const string ATTR_TOKEN = 'csrf_token';

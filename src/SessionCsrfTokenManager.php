@@ -9,6 +9,8 @@ use Componenta\Stdlib\RandomToken;
 use Componenta\Session\SessionInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
+use function preg_match;
+
 /**
  * Optional adapter for the session published by componenta/session's
  * SessionMiddleware. Never use an instance across unrelated sessions.
